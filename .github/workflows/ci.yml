@@ -1,0 +1,50 @@
+# 最小可用的一条流水线：格式、静态检查、测试、跨平台编译。
+# 约定（AGENTS.md 第 8 条）写成 CI 才守得住。
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # 私有仓库里的模块要能拉：GOPRIVATE 挡住 public proxy，token 用来过 https。
+    env:
+      GOPRIVATE: github.com/KiLiMe/*
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: 私有模块凭据
+        run: git config --global url."https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      - name: gofmt
+        run: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then echo "这些文件没格式化："; echo "$out"; exit 1; fi
+      - name: go vet
+        run: go vet ./...
+      - name: go test
+        run: go test ./...
+
+  cross-build:
+    runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: github.com/KiLiMe/*
+      CGO_ENABLED: "0"
+    strategy:
+      matrix:
+        goos: [windows, darwin]
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: 私有模块凭据
+        run: git config --global url."https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      - name: build ${{ matrix.goos }}/${{ matrix.goarch }}
+        run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build ./...
